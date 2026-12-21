@@ -1,5 +1,7 @@
 # agy-mimo-memory
 
+**English** | [简体中文](./README.zh-CN.md)
+
 Persistent multi-tier memory plugin for **Google Antigravity**, ported from [XiaomiMiMo/MiMo-Code](https://github.com/XiaomiMiMo/MiMo-Code)'s memory architecture.
 
 - **Zero external dependencies** — runs natively on Node.js 22.5+ (`node:sqlite` FTS5 + native TypeScript execution).
