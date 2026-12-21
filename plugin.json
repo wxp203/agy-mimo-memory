@@ -1,0 +1,13 @@
+{
+  "name": "agy-mimo-memory",
+  "displayName": "AGY MiMo Memory",
+  "version": "1.0.0",
+  "description": "Persistent multi-tier memory system ported from XiaomiMiMo/MiMo-Code: CJK-aware SQLite FTS5 BM25 search over global/project/session memory, raw transcript history recall, path-guarded writes, session checkpoints, and /dream + /distill consolidation.",
+  "logo": "assets/logo.svg",
+  "repository": "https://github.com/wxp203/agy-mimo-memory",
+  "suggestedPrompts": [
+    "Search project memory for past architecture decisions and rules",
+    "Run a /dream pass to consolidate recent sessions into MEMORY.md",
+    "Create a session checkpoint summarizing our current intent and progress"
+  ]
+}

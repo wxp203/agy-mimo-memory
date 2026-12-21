@@ -1,0 +1,17 @@
+# Runtime memory data & SQLite indexes (never commit personal memory or transcripts)
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# Dependencies & logs
+node_modules/
+*.log
+.env
+.env.*
+
+# OS / Editor artifacts
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

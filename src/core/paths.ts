@@ -1,0 +1,104 @@
+// Ported directly from XiaomiMiMo/MiMo-Code packages/cli/src/memory/paths.ts
+import * as path from "node:path"
+import { createHash } from "node:crypto"
+
+export type Scope = "global" | "projects" | "sessions" | "cc"
+export type MemoryType =
+  | "free"
+  | "memory"
+  | "checkpoint"
+  | "progress"
+  | "notes"
+  | "feedback"
+  | "project"
+  | "reference"
+  | "user"
+
+export const CC_TYPES = ["feedback", "project", "reference", "user"] as const
+export type CcType = (typeof CC_TYPES)[number]
+
+export interface MemoryLocator {
+  scope: Scope
+  scope_id: string
+  type: MemoryType
+  key: string
+}
+
+const TYPE_PATTERNS: Array<{ match: RegExp; type: MemoryType }> = [
+  { match: /^memory$/i, type: "memory" },
+  { match: /^memory-/i, type: "memory" },
+  { match: /^checkpoint$/, type: "checkpoint" },
+  { match: /^checkpoint-/, type: "checkpoint" },
+  { match: /^tasks\/[^/]+\/progress$/, type: "progress" },
+  { match: /^tasks\/[^/]+\/notes$/, type: "notes" },
+]
+
+function detectType(key: string): MemoryType {
+  for (const p of TYPE_PATTERNS) if (p.match.test(key)) return p.type
+  return "free"
+}
+
+function layoutPath(absPath: string): string {
+  if (process.platform === "win32" || /^[A-Za-z]:[\\/]/.test(absPath) || absPath.startsWith("\\\\")) {
+    return absPath.replaceAll("\\", "/")
+  }
+  return absPath
+}
+
+export function parsePath(absPath: string): MemoryLocator | null {
+  const m = layoutPath(absPath).match(/\/memory\/(global|projects|sessions)(?:\/([^/]+))?\/(.+)\.md$/)
+  if (!m) return null
+  const [, scope, idMaybe, keyRaw] = m
+  const scope_id = scope === "global" ? "" : (idMaybe ?? "")
+  const key = keyRaw
+  return { scope: scope as Scope, scope_id, type: detectType(key), key }
+}
+
+const CC_PATH_RE = /\/\.claude\/projects\/([^/]+)\/memory\/(.+)\.md$/
+
+export function parseCcPath(absPath: string): MemoryLocator | null {
+  const m = layoutPath(absPath).match(CC_PATH_RE)
+  if (!m) return null
+  const [, slug, keyRaw] = m
+  return {
+    scope: "cc",
+    scope_id: slug,
+    type: "free",
+    key: keyRaw,
+  }
+}
+
+const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/
+const METADATA_TYPE_RE = /^[ \t]+type:[ \t]*(\w+)[ \t]*$/m
+
+export function parseCcFrontmatterType(body: string): CcType | null {
+  const fm = body.match(FRONTMATTER_RE)
+  if (!fm) return null
+  const inner = fm[1]
+  const t = inner.match(METADATA_TYPE_RE)
+  if (!t) return null
+  const value = t[1]
+  return (CC_TYPES as readonly string[]).includes(value) ? (value as CcType) : null
+}
+
+function assertSafeComponent(value: string) {
+  for (const segment of value.split("/")) {
+    if (segment === "..") throw new Error(`buildPath: invalid path component: ${value}`)
+  }
+  if (value.startsWith("/")) throw new Error(`buildPath: invalid path component: ${value}`)
+}
+
+export function buildPath(input: { root: string; scope: Scope; scope_id?: string; key: string }): string {
+  if (input.scope_id !== undefined) assertSafeComponent(input.scope_id)
+  assertSafeComponent(input.key)
+  const parts = [input.root, input.scope]
+  if (input.scope !== "global") parts.push(input.scope_id ?? "")
+  parts.push(`${input.key}.md`)
+  return path.join(...parts)
+}
+
+export function resolveProjectId(absRepoPath: string): string {
+  const normalized = path.resolve(absRepoPath)
+  const canonical = process.platform === "win32" ? normalized.toLowerCase() : normalized
+  return createHash("sha256").update(canonical).digest("hex").slice(0, 12)
+}

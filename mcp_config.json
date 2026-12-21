@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "agy-mimo-memory": {
+      "command": "node",
+      "args": [
+        "${PLUGIN_ROOT}/src/mcp-server.ts"
+      ]
+    }
+  }
+}
