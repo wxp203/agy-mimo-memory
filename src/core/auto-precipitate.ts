@@ -54,6 +54,7 @@ export type StopPrecipitationDecision =
       action: "dream"
       model: string
       paths: ReturnType<typeof bootstrapMemoryFiles>
+      brainRoot: string
       workspace: string
       activeSessions: number
     }
@@ -127,7 +128,13 @@ function isCheckpointWriteCall(name: string, args: unknown): boolean {
 
   if (name === "invoke_subagent") {
     const typeName = rec.TypeName
-    return typeName === "checkpoint-writer" || typeName === "memory-dreamer"
+    const role = rec.Role
+    return (
+      typeName === "checkpoint-writer" ||
+      typeName === "memory-dreamer" ||
+      role === "Background Memory Curator" ||
+      role === "Background Memory Consolidator"
+    )
   }
 
   for (const key of ["Path", "TargetFile", "file_path", "path"]) {
@@ -232,10 +239,11 @@ export function evaluateStopPrecipitation(input: StopEvaluationInput): StopPreci
   const nowMs = input.nowMs ?? Date.now()
   const projectId = resolveProjectId(input.workspace)
   const paths = bootstrapMemoryFiles({ projectId, sessionId: input.conversationId })
+  const brainRoot = getAntigravityBrainRoot()
   const transcriptPath =
     input.transcriptPath && input.transcriptPath.trim().length > 0
       ? input.transcriptPath
-      : path.join(getAntigravityBrainRoot(), input.conversationId, ".system_generated", "logs", "transcript.jsonl")
+      : path.join(brainRoot, input.conversationId, ".system_generated", "logs", "transcript.jsonl")
 
   const state = loadAutoState()
   const prevSession = state.sessions[input.conversationId] ?? {
@@ -313,7 +321,7 @@ export function evaluateStopPrecipitation(input: StopEvaluationInput): StopPreci
     const intervalOk = nowMs - lastDreamRef >= intervalHours * 3_600_000
 
     if (intervalOk) {
-      const activeSessions = countActiveSessionsSince(getAntigravityBrainRoot(), state.lastDreamAt)
+      const activeSessions = countActiveSessionsSince(brainRoot, state.lastDreamAt)
       if (activeSessions >= minSessions) {
         state.lastDreamTriggeredAt = nowMs
         state.lastDreamAt = nowMs
@@ -322,6 +330,7 @@ export function evaluateStopPrecipitation(input: StopEvaluationInput): StopPreci
           action: "dream",
           model,
           paths,
+          brainRoot,
           workspace: input.workspace,
           activeSessions,
         }

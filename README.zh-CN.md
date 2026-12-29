@@ -35,7 +35,7 @@ Antigravity 会在下一轮对话自动发现并加载插件（如桌面端插�
 | **FTS5 BM25 检索** | 直接移植 MiMo-Code 的 `search-text.ts`、`fts-query.ts`、`reconcile.ts`、`paths.ts` 与 CJK 单字 FTS5 触发器，基于 `node:sqlite` 实现懒增量对账与中文友好检索。 |
 | **原始轨迹回溯（`mimo_history`）** | 利用 Antigravity 原生 `~/.gemini/antigravity/brain/<id>/.system_generated/logs/transcript.jsonl` 进行按文件指纹懒索引，提供 `search` / `around` / `get`（UTF-16 安全分页）三个操作，用于找回被摘要略去的精确命令、连接串或原话。 |
 | **前缀缓存友好的路径注入** | 静态 [rules/AGENTS.md](./rules/AGENTS.md) 保持跨项目字节一致以最大化 Prompt Prefix Cache 命中率；由 `SessionStart` 钩子自动初始化目录并通过 `injectSteps` 注入真实 `<memoryRoot>` / `<project_id>` / `<session_id>` 与已有的 `MEMORY.md` / `checkpoint.md`。 |
-| **全自动后台沉淀（`Stop` 钩子）** | 每轮结束时自动检测会话轨迹增量与活跃会话周期（`src/hooks/stop.ts` + `src/core/auto-precipitate.ts`），基于水位线与冷却时间（`auto-state.json`）在后台自动拉起 `checkpoint-writer` 或 `memory-dreamer`，将规范、偏好与决策自动沉淀到 `checkpoint.md`、`projects/<pid>/MEMORY.md` 与 `global/MEMORY.md`。 |
+| **全自动后台沉淀（`Stop` 钩子）** | 每轮结束时自动检测会话轨迹增量与活跃会话周期（`src/hooks/stop.ts` + `src/core/auto-precipitate.ts`），基于水位线与冷却时间（`auto-state.json`）在后台自动派发 `self` 子代理（`Model="flash"`）通过直接文件读写（免 MCP 权限弹窗）将规范、偏好与决策沉淀到 `checkpoint.md`、`projects/<pid>/MEMORY.md` 与 `global/MEMORY.md`，并在搜索与启动时自动对账 FTS5。 |
 | **写入路径守卫** | 通过 `PreToolUse` 钩子运行 `assertMemoryWriteAllowed`，拦截非法 scope 写入、受保护的 `tasks/` 目录写入以及 `memory.disable_write: true` 时的写入操作。 |
 | **工作流与子代理** | 内置 `checkpoint-writer` 与 `memory-dreamer` 子代理，以及 `checkpoint`（生成/更新 11 节检查点）、`dream`（跨会话记忆整合与裁剪）、`distill`（重复工作流提炼打包）、`memory-search`（只读 SQL 深度分析）四个技能。 |
 

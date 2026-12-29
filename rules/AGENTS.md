@@ -25,9 +25,9 @@ Proactively update `<memoryRoot>/projects/<project_id>/MEMORY.md` or `<memoryRoo
 ## Automatic background precipitation
 
 A `Stop` hook monitors session activity and may inject a `[AGY MiMo Memory · Auto-Checkpoint]` or `[AGY MiMo Memory · Auto-Dream]` continuation notice at the end of a turn:
-- Immediately invoke the requested subagent (`checkpoint-writer` or `memory-dreamer`) in the background via `invoke_subagent` with the exact parameters and paths provided in the notice.
+- Immediately invoke a background `self` subagent (`Role="Background Memory Curator"` or `"Background Memory Consolidator"`, `Model="flash"`) via `invoke_subagent` with the exact paths and direct file-I/O instructions provided in the notice (no MCP calls inside the background subagent; FTS5 auto-reconciles lazily on search and `SessionStart`).
 - Do NOT wait for the subagent, do NOT repeat your previous answer to the user, and finish the turn immediately with at most a brief 1-line status note.
-- When a background `checkpoint-writer` or `memory-dreamer` finishes and reports `CHECKPOINT_COMPLETE` or `DREAM_COMPLETE`, acknowledge briefly in one line (no further action needed).
+- When a background memory subagent finishes and reports `CHECKPOINT_COMPLETE` or `DREAM_COMPLETE`, acknowledge briefly in one line (no further action needed).
 
 ## Notes scratchpad
 

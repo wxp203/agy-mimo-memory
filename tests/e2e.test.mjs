@@ -332,8 +332,10 @@ try {
     }),
   )
   assert.equal(stopCheckpoint.decision, "continue")
-  assert.ok(stopCheckpoint.reason.includes("checkpoint-writer"), "Stop hook should ask to launch checkpoint-writer")
+  assert.ok(stopCheckpoint.reason.includes('TypeName="self"'), "Stop hook should dispatch TypeName=self")
+  assert.ok(stopCheckpoint.reason.includes("Background Memory Curator"), "Stop hook should set Role=Background Memory Curator")
   assert.ok(stopCheckpoint.reason.includes("GLOBAL_MEMORY_PATH"), "Stop hook should include GLOBAL_MEMORY_PATH")
+  assert.ok(stopCheckpoint.reason.includes("do NOT call MCP"), "Stop hook should forbid MCP calls in background subagent")
 
   // Disable auto_dream momentarily or check cooldown: first test cooldown without dream interference
   fs.writeFileSync(path.join(dataRoot, "config.json"), JSON.stringify({ auto_dream: { enabled: false } }), "utf8")
@@ -362,7 +364,9 @@ try {
     }),
   )
   assert.equal(stopDream.decision, "continue")
-  assert.ok(stopDream.reason.includes("memory-dreamer"), "Stop hook should ask to launch memory-dreamer")
+  assert.ok(stopDream.reason.includes('TypeName="self"'), "Stop hook should dispatch TypeName=self for dream")
+  assert.ok(stopDream.reason.includes("Background Memory Consolidator"), "Stop hook should set Role=Background Memory Consolidator")
+  assert.ok(stopDream.reason.includes("BRAIN_ROOT="), "Stop hook should include BRAIN_ROOT for dream")
 
   const stopDreamRepeat = JSON.parse(
     runNode("src/hooks/stop.ts", {

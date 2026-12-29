@@ -45,13 +45,9 @@ async function main(): Promise<void> {
 
   if (decision.action === "checkpoint") {
     const reason = [
-      `[AGY MiMo Memory · Auto-Checkpoint] Substantive session activity detected (${decision.stats.deltaSteps} new steps, ${decision.stats.substantiveToolCalls} tool calls). Launch the \`checkpoint-writer\` subagent in the background now via \`invoke_subagent\` (TypeName="checkpoint-writer", Role="Background Memory Curator", Model="${decision.model}") with these exact paths:`,
-      `- CHECKPOINT_PATH: ${decision.paths.checkpointFile}`,
-      `- MEMORY_PATH: ${decision.paths.projectMemoryFile}`,
-      `- GLOBAL_MEMORY_PATH: ${decision.paths.globalMemoryFile}`,
-      `- NOTES_PATH: ${decision.paths.notesFile}`,
-      `- TRANSCRIPT_PATH: ${decision.transcriptPath}`,
-      `- SESSION_ID: ${conversationId}`,
+      `[AGY MiMo Memory · Auto-Checkpoint] Substantive session activity detected (${decision.stats.deltaSteps} new steps, ${decision.stats.substantiveToolCalls} tool calls). Launch a background subagent now via \`invoke_subagent\` (TypeName="self", Role="Background Memory Curator", Model="${decision.model}") with this prompt:`,
+      `- Paths: CHECKPOINT_PATH=${decision.paths.checkpointFile}, MEMORY_PATH=${decision.paths.projectMemoryFile}, GLOBAL_MEMORY_PATH=${decision.paths.globalMemoryFile}, NOTES_PATH=${decision.paths.notesFile}, TRANSCRIPT_PATH=${decision.transcriptPath}, SESSION_ID=${conversationId}`,
+      `- Instructions for the subagent: Use direct file tools ONLY (\`read_file\`, \`write_file\`, \`edit_file\`) — do NOT call MCP tools (\`mimo_memory\`/\`mimo_history\`) to avoid permission prompt timeouts, since FTS5 auto-reconciles on SessionStart and search. Read CHECKPOINT_PATH (initialize the 11 MiMo-Code sections \`§1\`–\`§11\` if absent), MEMORY_PATH, GLOBAL_MEMORY_PATH, NOTES_PATH, and the tail of TRANSCRIPT_PATH; update CHECKPOINT_PATH (verbatim block-quoted user intent in \`§1\`, files, errors, decisions, exact literals); promote durable rules/decisions/facts to MEMORY_PATH and cross-project preferences/rules to GLOBAL_MEMORY_PATH; reset reconciled NOTES_PATH to its header template; and reply with \`CHECKPOINT_COMPLETE: <1-line summary>\`.`,
       `Do NOT wait for the subagent, do NOT repeat your previous answer to the user, and finish your turn immediately after launching it.`,
     ].join("\n")
     process.stdout.write(`${JSON.stringify({ decision: "continue", reason })}\n`)
@@ -60,11 +56,9 @@ async function main(): Promise<void> {
 
   if (decision.action === "dream") {
     const reason = [
-      `[AGY MiMo Memory · Auto-Dream] ${decision.activeSessions} recent sessions have activity since the last cross-session memory consolidation. Launch the \`memory-dreamer\` subagent in the background now via \`invoke_subagent\` (TypeName="memory-dreamer", Role="Background Memory Consolidator", Model="${decision.model}") with these exact paths:`,
-      `- MEMORY_ROOT: ${decision.paths.memoryRoot}`,
-      `- MEMORY_PATH: ${decision.paths.projectMemoryFile}`,
-      `- GLOBAL_MEMORY_PATH: ${decision.paths.globalMemoryFile}`,
-      `- WORKSPACE_PATH: ${decision.workspace}`,
+      `[AGY MiMo Memory · Auto-Dream] ${decision.activeSessions} recent sessions have activity since the last cross-session memory consolidation. Launch a background subagent now via \`invoke_subagent\` (TypeName="self", Role="Background Memory Consolidator", Model="${decision.model}") with this prompt:`,
+      `- Paths: MEMORY_ROOT=${decision.paths.memoryRoot}, MEMORY_PATH=${decision.paths.projectMemoryFile}, GLOBAL_MEMORY_PATH=${decision.paths.globalMemoryFile}, BRAIN_ROOT=${decision.brainRoot}, WORKSPACE_PATH=${decision.workspace}`,
+      `- Instructions for the subagent: Use direct file tools ONLY (\`read_file\`, \`write_file\`, \`edit_file\`, and read-only directory listing via \`run_command\` if needed) — do NOT call MCP tools (\`mimo_memory\`/\`mimo_history\`) in the background subagent to avoid permission prompt timeouts. Review MEMORY_PATH, GLOBAL_MEMORY_PATH, recent \`<MEMORY_ROOT>/sessions/*/checkpoint.md\` and \`notes.md\`, and recent \`<BRAIN_ROOT>/*/.system_generated/logs/transcript.jsonl\`; consolidate verified durable rules, preferences, and architecture decisions into MEMORY_PATH and GLOBAL_MEMORY_PATH (keeping each <200 lines / <10KB, preserving headers and italic instructions, and citing \`[<session_id>]\`); prune stale/duplicate entries; and reply with \`DREAM_COMPLETE: <1-line summary>\`.`,
       `Do NOT wait for the subagent, do NOT repeat your previous answer to the user, and finish your turn immediately after launching it.`,
     ].join("\n")
     process.stdout.write(`${JSON.stringify({ decision: "continue", reason })}\n`)
