@@ -1,4 +1,8 @@
+import { spawn } from "node:child_process"
+import * as path from "node:path"
+import { fileURLToPath } from "node:url"
 import { evaluateStopPrecipitation } from "../core/auto-precipitate.ts"
+import { runSilentCheckpoint, runSilentDream } from "../core/silent-precipitate.ts"
 
 interface StopHookInput {
   conversationId?: string
@@ -19,6 +23,18 @@ function readStdin(): Promise<string> {
     })
     process.stdin.on("end", () => resolve(data))
   })
+}
+
+function spawnDetachedWorker(payload: unknown): void {
+  const workerPath = path.join(path.dirname(fileURLToPath(import.meta.url)), "bg-worker.ts")
+  const payloadB64 = Buffer.from(JSON.stringify(payload), "utf8").toString("base64")
+  const child = spawn(process.execPath, [workerPath, payloadB64], {
+    detached: true,
+    stdio: "ignore",
+    windowsHide: true,
+    env: process.env,
+  })
+  child.unref()
 }
 
 async function main(): Promise<void> {
@@ -44,6 +60,23 @@ async function main(): Promise<void> {
   })
 
   if (decision.action === "checkpoint") {
+    if (decision.mode === "silent") {
+      const payload = {
+        action: "checkpoint" as const,
+        conversationId,
+        workspace,
+        transcriptPath: decision.transcriptPath,
+        paths: decision.paths,
+      }
+      if (process.env.MIMO_BG_SYNC === "1") {
+        await runSilentCheckpoint(payload)
+      } else {
+        spawnDetachedWorker(payload)
+      }
+      process.stdout.write("{}\n")
+      return
+    }
+
     const reason = [
       `[AGY MiMo Memory · Auto-Checkpoint] Substantive session activity detected (${decision.stats.deltaSteps} new steps, ${decision.stats.substantiveToolCalls} tool calls). Launch a background subagent now via \`invoke_subagent\` (TypeName="self", Role="Background Memory Curator", Model="${decision.model}") with this prompt:`,
       `- Paths: CHECKPOINT_PATH=${decision.paths.checkpointFile}, MEMORY_PATH=${decision.paths.projectMemoryFile}, GLOBAL_MEMORY_PATH=${decision.paths.globalMemoryFile}, NOTES_PATH=${decision.paths.notesFile}, TRANSCRIPT_PATH=${decision.transcriptPath}, SESSION_ID=${conversationId}`,
@@ -55,6 +88,20 @@ async function main(): Promise<void> {
   }
 
   if (decision.action === "dream") {
+    if (decision.mode === "silent") {
+      const payload = {
+        action: "dream" as const,
+        paths: decision.paths,
+      }
+      if (process.env.MIMO_BG_SYNC === "1") {
+        await runSilentDream(payload)
+      } else {
+        spawnDetachedWorker(payload)
+      }
+      process.stdout.write("{}\n")
+      return
+    }
+
     const reason = [
       `[AGY MiMo Memory · Auto-Dream] ${decision.activeSessions} recent sessions have activity since the last cross-session memory consolidation. Launch a background subagent now via \`invoke_subagent\` (TypeName="self", Role="Background Memory Consolidator", Model="${decision.model}") with this prompt:`,
       `- Paths: MEMORY_ROOT=${decision.paths.memoryRoot}, MEMORY_PATH=${decision.paths.projectMemoryFile}, GLOBAL_MEMORY_PATH=${decision.paths.globalMemoryFile}, BRAIN_ROOT=${decision.brainRoot}, WORKSPACE_PATH=${decision.workspace}`,

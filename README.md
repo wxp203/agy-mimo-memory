@@ -35,7 +35,7 @@ Antigravity discovers the plugin automatically on the next turn (or after refres
 | **FTS5 BM25 Search** | Direct port of MiMo-Code's `search-text.ts`, `fts-query.ts`, `reconcile.ts`, `paths.ts`, and CJK-unigram FTS5 triggers on `node:sqlite`. |
 | **Raw Trajectory Recall** | Lazily indexes Antigravity's native `~/.gemini/antigravity/brain/<id>/.system_generated/logs/transcript.jsonl` files and exposes `mimo_history` (`search`, `around`, `get`). |
 | **Prefix-Cache-Friendly Injection** | Static `rules/AGENTS.md` + `SessionStart` hook injecting real `<memoryRoot>`, `<project_id>`, `<session_id>`, and populated `MEMORY.md` / `global/MEMORY.md` / `checkpoint.md`. |
-| **Auto-Precipitation (`Stop` hook)** | Evaluates session transcript delta and active session cadence at turn end (`src/hooks/stop.ts` + `src/core/auto-precipitate.ts`), automatically dispatching a background `self` subagent (`Model="flash"`) using direct file I/O (zero MCP permission prompts) with watermark & cooldown protection (`auto-state.json`) and lazy FTS5 reconciliation. |
+| **Auto-Precipitation (`Stop` hook)** | Evaluates session transcript delta and active session cadence at turn end (`src/hooks/stop.ts` + `src/core/auto-precipitate.ts`) with watermark & cooldown protection (`auto-state.json`). Defaults to `"silent"` mode: spawns an invisible detached OS background worker (`src/hooks/bg-worker.ts` + `src/core/silent-precipitate.ts`) with zero chat interruptions; optionally supports `"agent"` mode to dispatch a background `self` subagent (`Model="flash"`) for deeper LLM curation. |
 | **Write Guard** | `PreToolUse` hook enforcing valid scopes, reserved `tasks/` paths, and `memory.disable_write`. |
 | **Workflows & Subagents** | `agents/checkpoint-writer.md` + `agents/memory-dreamer.md` + skills `checkpoint`, `dream`, `distill`, `memory-search`. |
 
@@ -55,6 +55,7 @@ Optional `<PLUGIN_DATA>/config.json`:
   },
   "auto_checkpoint": {
     "enabled": true,
+    "mode": "silent",
     "min_steps": 8,
     "min_tool_calls": 3,
     "cooldown_minutes": 5,
@@ -63,6 +64,7 @@ Optional `<PLUGIN_DATA>/config.json`:
   },
   "auto_dream": {
     "enabled": true,
+    "mode": "silent",
     "interval_hours": 24,
     "min_sessions": 3,
     "model": "flash"

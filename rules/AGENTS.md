@@ -24,10 +24,12 @@ Proactively update `<memoryRoot>/projects/<project_id>/MEMORY.md` or `<memoryRoo
 
 ## Automatic background precipitation
 
-A `Stop` hook monitors session activity and may inject a `[AGY MiMo Memory · Auto-Checkpoint]` or `[AGY MiMo Memory · Auto-Dream]` continuation notice at the end of a turn:
-- Immediately invoke a background `self` subagent (`Role="Background Memory Curator"` or `"Background Memory Consolidator"`, `Model="flash"`) via `invoke_subagent` with the exact paths and direct file-I/O instructions provided in the notice (no MCP calls inside the background subagent; FTS5 auto-reconciles lazily on search and `SessionStart`).
-- Do NOT wait for the subagent, do NOT repeat your previous answer to the user, and finish the turn immediately with at most a brief 1-line status note.
-- When a background memory subagent finishes and reports `CHECKPOINT_COMPLETE` or `DREAM_COMPLETE`, acknowledge briefly in one line (no further action needed).
+A `Stop` hook monitors session activity at the end of a turn:
+- **Default (`mode: "silent"`)**: Spawns an invisible OS background worker (`bg-worker.ts`) to persist `checkpoint.md`, rule directives, `notes.md` reconciliation, and FTS5 indexing with zero foreground chat messages or interruptions.
+- **Opt-in (`mode: "agent"`)**: If configured in `<PLUGIN_DATA>/config.json`, the `Stop` hook injects a `[AGY MiMo Memory · Auto-Checkpoint]` or `[AGY MiMo Memory · Auto-Dream]` continuation notice. When you see that notice:
+  - Immediately invoke a background `self` subagent (`Role="Background Memory Curator"` or `"Background Memory Consolidator"`, `Model="flash"`) via `invoke_subagent` with the exact paths and direct file-I/O instructions provided in the notice (no MCP calls inside the background subagent; FTS5 auto-reconciles lazily on search and `SessionStart`).
+  - Do NOT wait for the subagent, do NOT repeat your previous answer to the user, and finish the turn immediately with at most a brief 1-line status note.
+  - When a background memory subagent finishes and reports `CHECKPOINT_COMPLETE` or `DREAM_COMPLETE`, acknowledge briefly in one line (no further action needed).
 
 ## Notes scratchpad
 

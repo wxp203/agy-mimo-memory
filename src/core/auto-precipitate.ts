@@ -40,6 +40,7 @@ export type StopPrecipitationDecision =
   | { action: "none" }
   | {
       action: "checkpoint"
+      mode: "silent" | "agent"
       model: string
       paths: ReturnType<typeof bootstrapMemoryFiles>
       transcriptPath: string
@@ -52,6 +53,7 @@ export type StopPrecipitationDecision =
     }
   | {
       action: "dream"
+      mode: "silent" | "agent"
       model: string
       paths: ReturnType<typeof bootstrapMemoryFiles>
       brainRoot: string
@@ -272,6 +274,7 @@ export function evaluateStopPrecipitation(input: StopEvaluationInput): StopPreci
     const cooldownMinutes = cpCfg?.cooldown_minutes ?? 5
     const forceSteps = cpCfg?.force_steps ?? 25
     const model = cpCfg?.model ?? "flash"
+    const mode = cpCfg?.mode ?? "silent"
 
     let notesPending = false
     try {
@@ -298,6 +301,7 @@ export function evaluateStopPrecipitation(input: StopEvaluationInput): StopPreci
       saveAutoState(state, nowMs)
       return {
         action: "checkpoint",
+        mode,
         model,
         paths,
         transcriptPath,
@@ -317,6 +321,7 @@ export function evaluateStopPrecipitation(input: StopEvaluationInput): StopPreci
     const intervalHours = dreamCfg?.interval_hours ?? 24
     const minSessions = dreamCfg?.min_sessions ?? 3
     const model = dreamCfg?.model ?? "flash"
+    const mode = dreamCfg?.mode ?? "silent"
     const lastDreamRef = Math.max(state.lastDreamAt, state.lastDreamTriggeredAt)
     const intervalOk = nowMs - lastDreamRef >= intervalHours * 3_600_000
 
@@ -328,6 +333,7 @@ export function evaluateStopPrecipitation(input: StopEvaluationInput): StopPreci
         saveAutoState(state, nowMs)
         return {
           action: "dream",
+          mode,
           model,
           paths,
           brainRoot,

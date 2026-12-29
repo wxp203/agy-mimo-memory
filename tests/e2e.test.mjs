@@ -17,10 +17,10 @@ const env = {
   MIMO_ANTIGRAVITY_BRAIN: brainRoot,
 }
 
-function runNode(scriptRel, stdinObj) {
+function runNode(scriptRel, stdinObj, extraEnv = {}) {
   const res = spawnSync("node", [scriptRel], {
     cwd: PLUGIN_DIR,
-    env,
+    env: { ...env, ...extraEnv },
     input: stdinObj !== undefined ? JSON.stringify(stdinObj) : undefined,
     encoding: "utf8",
   })
@@ -320,7 +320,75 @@ try {
   )
   fs.unlinkSync(path.join(dataRoot, "config.json"))
 
-  // Should trigger auto-checkpoint now (note: brainRoot now has 3 sessions, Priority 1 wins)
+  // Test default "silent" mode first (zero foreground interruption, writes checkpoint/rules/notes silently)
+  const silentConv = "conv-stop-silent"
+  const silentDir = path.join(brainRoot, silentConv, ".system_generated", "logs")
+  fs.mkdirSync(silentDir, { recursive: true })
+  const silentTranscript = path.join(silentDir, "transcript.jsonl")
+  const silentLines = []
+  for (let i = 0; i < 8; i++) {
+    const toolCalls =
+      i === 1
+        ? [{ id: "tc_w1", name: "write_file", args: { Path: path.join(demoProject, "src", "demo.ts") }, result: "ok" }]
+        : i < 4
+          ? [{ id: `tc_${i}`, name: "run_command", args: { CommandLine: `echo ${i}` }, result: "ok" }]
+          : []
+    silentLines.push(
+      JSON.stringify({
+        step_index: i,
+        source: i === 0 ? "USER_EXPLICIT" : "MODEL",
+        type: i === 0 ? "USER_INPUT" : "PLANNER_RESPONSE",
+        status: "DONE",
+        created_at: "2026-12-29T02:00:00Z",
+        content: i === 0 ? "<USER_REQUEST>\n记住：始终使用 pnpm 测试\n</USER_REQUEST>" : `Step ${i}`,
+        tool_calls: toolCalls,
+      }),
+    )
+  }
+  fs.writeFileSync(silentTranscript, silentLines.join("\n") + "\n", "utf8")
+
+  // Seed a note in conv-stop-silent/notes.md to verify silent reconciliation
+  const silentNotesPath = path.join(dataRoot, "memory", "sessions", silentConv, "notes.md")
+  fs.mkdirSync(path.dirname(silentNotesPath), { recursive: true })
+  fs.writeFileSync(silentNotesPath, "# Session notes\n_Scratchpad_\n\n## [turn 1 · 2026-12-29T02:00:00Z]\nSilent note item\n", "utf8")
+
+  const stopSilentRes = JSON.parse(
+    runNode(
+      "src/hooks/stop.ts",
+      {
+        conversationId: silentConv,
+        workspacePaths: [demoProject],
+        transcriptPath: silentTranscript,
+        terminationReason: "NO_TOOL_CALL",
+        fullyIdle: true,
+        continuationActive: false,
+      },
+      { MIMO_BG_SYNC: "1" },
+    ),
+  )
+  assert.deepEqual(stopSilentRes, {}, "Default silent mode must return {} without interrupting chat")
+
+  const silentCheckpointPath = path.join(dataRoot, "memory", "sessions", silentConv, "checkpoint.md")
+  assert.ok(fs.existsSync(silentCheckpointPath), "Silent checkpoint should create checkpoint.md")
+  const silentCheckpointBody = fs.readFileSync(silentCheckpointPath, "utf8")
+  assert.ok(silentCheckpointBody.includes("记住：始终使用 pnpm 测试"), "Silent checkpoint should record §1 intent")
+  assert.ok(silentCheckpointBody.includes("demo.ts"), "Silent checkpoint should record §6 modified file")
+  assert.ok(silentCheckpointBody.includes("Silent note item"), "Silent checkpoint should reconcile notes.md into §11")
+
+  const resetNotesBody = fs.readFileSync(silentNotesPath, "utf8")
+  assert.ok(!resetNotesBody.includes("Silent note item"), "Silent checkpoint should reset reconciled notes.md")
+
+  const updatedProjMem = fs.readFileSync(projMemFile, "utf8")
+  assert.ok(updatedProjMem.includes("记住：始终使用 pnpm 测试"), "Silent checkpoint should promote explicit rule to project MEMORY.md")
+  console.log("PASS 6: Default silent Stop mode persists checkpoint, rules, and notes with zero chat interruption!")
+
+  // 7. Test opt-in "agent" mode (Stop continuation + cooldown + auto-dream)
+  fs.writeFileSync(
+    path.join(dataRoot, "config.json"),
+    JSON.stringify({ auto_checkpoint: { mode: "agent" }, auto_dream: { mode: "agent" } }),
+    "utf8",
+  )
+
   const stopCheckpoint = JSON.parse(
     runNode("src/hooks/stop.ts", {
       conversationId: "conv-stop-active",
@@ -337,8 +405,12 @@ try {
   assert.ok(stopCheckpoint.reason.includes("GLOBAL_MEMORY_PATH"), "Stop hook should include GLOBAL_MEMORY_PATH")
   assert.ok(stopCheckpoint.reason.includes("do NOT call MCP"), "Stop hook should forbid MCP calls in background subagent")
 
-  // Disable auto_dream momentarily or check cooldown: first test cooldown without dream interference
-  fs.writeFileSync(path.join(dataRoot, "config.json"), JSON.stringify({ auto_dream: { enabled: false } }), "utf8")
+  // Disable auto_dream momentarily to verify checkpoint cooldown
+  fs.writeFileSync(
+    path.join(dataRoot, "config.json"),
+    JSON.stringify({ auto_checkpoint: { mode: "agent" }, auto_dream: { enabled: false } }),
+    "utf8",
+  )
   const stopCooldown = JSON.parse(
     runNode("src/hooks/stop.ts", {
       conversationId: "conv-stop-active",
@@ -350,9 +422,14 @@ try {
     }),
   )
   assert.deepEqual(stopCooldown, {}, "Immediate second Stop must return {} due to watermark/cooldown")
-  fs.unlinkSync(path.join(dataRoot, "config.json"))
 
-  // Now brainRoot has 3 sessions (conv-hist-99, conv-stop-trivial, conv-stop-active); trigger auto-dream via conv-stop-trivial
+  fs.writeFileSync(
+    path.join(dataRoot, "config.json"),
+    JSON.stringify({ auto_checkpoint: { mode: "agent" }, auto_dream: { mode: "agent" } }),
+    "utf8",
+  )
+
+  // Now brainRoot has >=3 sessions; trigger auto-dream via conv-stop-trivial
   const stopDream = JSON.parse(
     runNode("src/hooks/stop.ts", {
       conversationId: "conv-stop-trivial",
@@ -380,7 +457,7 @@ try {
   )
   assert.deepEqual(stopDreamRepeat, {}, "Immediate second Stop after auto-dream must return {}")
 
-  console.log("PASS 6: Stop hook auto-checkpoint, auto-dream, watermark/cooldown, and guard rails verified!")
+  console.log("PASS 7: Opt-in agent Stop mode (auto-checkpoint, auto-dream, watermark/cooldown) verified!")
 } finally {
   fs.rmSync(tmpRoot, { recursive: true, force: true })
 }

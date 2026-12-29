@@ -5,6 +5,7 @@ import type { MemoryWriteConfig } from "./write-gate.ts"
 
 export interface AutoCheckpointConfig {
   enabled?: boolean
+  mode?: "silent" | "agent"
   min_steps?: number
   min_tool_calls?: number
   cooldown_minutes?: number
@@ -14,6 +15,7 @@ export interface AutoCheckpointConfig {
 
 export interface AutoDreamConfig {
   enabled?: boolean
+  mode?: "silent" | "agent"
   interval_hours?: number
   min_sessions?: number
   model?: string
