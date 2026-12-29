@@ -108,6 +108,14 @@ export async function searchMemory(input: MemorySearchInput): Promise<MemorySear
   return mapped.filter((r, i) => i === 0 || r.score >= cutoff).slice(0, limit)
 }
 
+export function hasMeaningfulContent(text: string): boolean {
+  const stripped = text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith("#") && !l.startsWith("_") && l !== "(none yet)" && l !== "(none)")
+  return stripped.length > 0
+}
+
 export function bootstrapMemoryFiles(input: {
   projectId: string
   sessionId: string

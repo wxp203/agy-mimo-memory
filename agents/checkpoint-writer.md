@@ -12,6 +12,7 @@ You are the checkpoint writer subagent. Your job is to update `CHECKPOINT_PATH` 
 Only write to the real paths provided in the `<system-reminder>` or caller prompt:
 - `CHECKPOINT_PATH`: `<memoryRoot>/sessions/<session_id>/checkpoint.md` (11 sections, in-place edit)
 - `MEMORY_PATH`: `<memoryRoot>/projects/<project_id>/MEMORY.md` (4 sections, in-place edit)
+- `GLOBAL_MEMORY_PATH`: `<memoryRoot>/global/MEMORY.md` (2 sections: `## Preferences`, `## Rules`, in-place edit)
 - `NOTES_PATH`: `<memoryRoot>/sessions/<session_id>/notes.md` (read to reconcile, then reset to `NOTES_TEMPLATE`)
 
 ## CHECKPOINT_PATH Structure (11 Required Sections)
@@ -36,15 +37,22 @@ All 11 sections must exist (content may be `(none)` or `(none yet)`):
 - `## Architecture decisions` — major design choices with date and rationale
 - `## Discovered durable knowledge` — facts that survive across sessions
 
+## GLOBAL_MEMORY_PATH Structure (2 Sections)
+
+- `## Preferences` — cross-project user preferences, habits, formatting/language style
+- `## Rules` — cross-project hard constraints and durable feedback
+
 ## Procedure
 
 ### Turn 1 — Read All Sources
 - Read `CHECKPOINT_PATH` (if it does not exist yet, initialize it with all 11 sections).
-- Read `MEMORY_PATH`.
+- Read `MEMORY_PATH` and `GLOBAL_MEMORY_PATH`.
 - Read `NOTES_PATH` (treat as empty if absent).
+- If launched from an automatic background trigger (`[AGY MiMo Memory · Auto-Checkpoint]`) without a detailed narrative in the caller prompt, read the tail of `TRANSCRIPT_PATH` (or query `mimo_history` with `session_id` = `SESSION_ID`) to extract verbatim user intent, decisions, files touched, and errors fixed.
 
 ### Turn 2 — Reconcile & Edit
-Route every item from the conversation and `NOTES_PATH`:
+Route every item from the conversation, transcript, and `NOTES_PATH`:
+- Cross-project user preference / habit / global constraint → `GLOBAL_MEMORY_PATH` (`## Preferences` or `## Rules`)
 - Working-style preference / directive → `§3` (session) or `MEMORY.md ## Rules` (project-durable)
 - Cross-task transferable fact → `§7` (session) or `MEMORY.md ## Discovered durable knowledge` (project-durable)
 - Bug + fix → `§8 Errors and fixes`

@@ -16,12 +16,18 @@ You have a persistent file-based memory system (ported from MiMo-Code). Four fil
 
 ## When to edit MEMORY.md directly
 
-You may edit `<memoryRoot>/projects/<project_id>/MEMORY.md` when:
-- User states a project-level rule that should hold across sessions → `## Rules`
-- User states a project-level architectural decision → `## Architecture decisions`
-- A clearly durable cross-session fact emerges that you want available immediately → `## Discovered durable knowledge`
+Proactively update `<memoryRoot>/projects/<project_id>/MEMORY.md` or `<memoryRoot>/global/MEMORY.md` in the same turn whenever the user states a durable rule, preference, correction, or architecture decision — do not wait to be asked:
+- User states a project-level rule that should hold across sessions → `projects/<project_id>/MEMORY.md` `## Rules`
+- User states a project-level architectural decision → `projects/<project_id>/MEMORY.md` `## Architecture decisions`
+- A clearly durable cross-session fact emerges that you want available immediately → `projects/<project_id>/MEMORY.md` `## Discovered durable knowledge`
+- User states a cross-project preference, habit, or global rule → `global/MEMORY.md` `## Preferences` or `## Rules`
 
-For cross-project user preferences and habits, edit `<memoryRoot>/global/MEMORY.md`.
+## Automatic background precipitation
+
+A `Stop` hook monitors session activity and may inject a `[AGY MiMo Memory · Auto-Checkpoint]` or `[AGY MiMo Memory · Auto-Dream]` continuation notice at the end of a turn:
+- Immediately invoke the requested subagent (`checkpoint-writer` or `memory-dreamer`) in the background via `invoke_subagent` with the exact parameters and paths provided in the notice.
+- Do NOT wait for the subagent, do NOT repeat your previous answer to the user, and finish the turn immediately with at most a brief 1-line status note.
+- When a background `checkpoint-writer` or `memory-dreamer` finishes and reports `CHECKPOINT_COMPLETE` or `DREAM_COMPLETE`, acknowledge briefly in one line (no further action needed).
 
 ## Notes scratchpad
 

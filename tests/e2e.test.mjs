@@ -4,6 +4,7 @@ import * as os from "node:os"
 import * as path from "node:path"
 import { fileURLToPath } from "node:url"
 import { spawnSync } from "node:child_process"
+import { assertMemoryWriteAllowed } from "../src/core/memory-path-guard.ts"
 
 const PLUGIN_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "agy-mimo-memory-test-"))
@@ -56,13 +57,24 @@ try {
   const projMemMatch = sysMsg.match(/- Project memory: (.+)/)
   assert.ok(projMemMatch, "Project memory path should be present")
   const projMemFile = projMemMatch[1].trim()
+  const globalMemMatch = sysMsg.match(/- Global memory: (.+)/)
+  assert.ok(globalMemMatch, "Global memory path should be present")
+  const globalMemFile = globalMemMatch[1].trim()
   const sessionDirMatch = sysMsg.match(/- Current session memory directory: (.+)\//)
   assert.ok(sessionDirMatch, "Session dir should be present")
   const sessionDir = sessionDirMatch[1].trim()
+  const checkpointMatch = sysMsg.match(/- Session checkpoint: (.+)/)
+  assert.ok(checkpointMatch, "Session checkpoint path should be present")
+  const checkpointFile = checkpointMatch[1].trim()
 
   fs.appendFileSync(
     projMemFile,
     "\n- 始终使用 pnpm 替代 npm 安装依赖，端口固定为 5433 (postgres://user@db.example.local:5433/app)\n- Architecture decision: adopt node:sqlite FTS5 with CJK unigram isolation.\n",
+    "utf8",
+  )
+  fs.writeFileSync(
+    checkpointFile,
+    "# Session Checkpoint\n\n## §1 Active intent\n> \"Test checkpoint auto-loading\"\n",
     "utf8",
   )
 
@@ -74,11 +86,16 @@ try {
       hookEventName: "SessionStart",
     }),
   )
+  const sysMsg2 = sessionStartOut2.injectSteps[0].systemMessage.systemMessage
   assert.ok(
-    sessionStartOut2.injectSteps[0].systemMessage.systemMessage.includes("# Loaded Project Memory"),
+    sysMsg2.includes("# Loaded Project Memory"),
     "Populated MEMORY.md should be auto-injected on session start",
   )
-  console.log("PASS 3: SessionStart auto-loads populated MEMORY.md")
+  assert.ok(
+    sysMsg2.includes("# Loaded Session Checkpoint"),
+    "Populated checkpoint.md should be auto-injected on session start",
+  )
+  console.log("PASS 3: SessionStart auto-loads populated MEMORY.md and checkpoint.md")
 
   // 3. Test PreToolUse write-guard hook
   const allowRes = JSON.parse(
@@ -118,7 +135,16 @@ try {
   )
   assert.equal(denyWriteDisabled.decision, "deny")
   fs.unlinkSync(path.join(dataRoot, "config.json"))
-  console.log("PASS 4: PreToolUse write-guard hook enforces scopes, reserved tasks, and disable_write")
+
+  assertMemoryWriteAllowed({
+    target: globalMemFile,
+    agentName: "checkpoint-writer",
+    memoryRoot: path.join(dataRoot, "memory"),
+    projectID: "ignored",
+    sessionID: "conv-test-001",
+    writeEnabled: true,
+  })
+  console.log("PASS 4: PreToolUse write-guard hook enforces scopes, reserved tasks, disable_write, and global MEMORY.md for checkpoint-writer")
 
   // 4. Create synthetic Antigravity transcript.jsonl
   const logsDir = path.join(brainRoot, "conv-hist-99", ".system_generated", "logs")
@@ -186,6 +212,171 @@ try {
   assert.ok(histGetText.includes("has_more=true"))
 
   console.log("PASS 5: MCP server (mimo_memory + mimo_history) all verified!")
+
+  // 6. Test Stop hook (auto-checkpoint + auto-dream + guard rails)
+  const makeTranscript = (convId, stepCount, substantiveCalls) => {
+    const dir = path.join(brainRoot, convId, ".system_generated", "logs")
+    fs.mkdirSync(dir, { recursive: true })
+    const file = path.join(dir, "transcript.jsonl")
+    const lines = []
+    for (let i = 0; i < stepCount; i++) {
+      const toolCalls =
+        i < substantiveCalls
+          ? [{ id: `tc_${i}`, name: "run_command", args: { CommandLine: `echo ${i}` }, result: "ok" }]
+          : []
+      lines.push(
+        JSON.stringify({
+          step_index: i,
+          source: i === 0 ? "USER_EXPLICIT" : "MODEL",
+          type: i === 0 ? "USER_INPUT" : "PLANNER_RESPONSE",
+          status: "DONE",
+          created_at: "2026-12-29T02:00:00Z",
+          content: i === 0 ? "Implement feature X and remember our rule" : `Step ${i}`,
+          tool_calls: toolCalls,
+        }),
+      )
+    }
+    fs.writeFileSync(file, lines.join("\n") + "\n", "utf8")
+    return file
+  }
+
+  // Only conv-hist-99 exists in brainRoot so far (1 session < min_sessions=3)
+  const trivialTranscript = makeTranscript("conv-stop-trivial", 2, 1)
+  const stopTrivial = JSON.parse(
+    runNode("src/hooks/stop.ts", {
+      conversationId: "conv-stop-trivial",
+      workspacePaths: [demoProject],
+      transcriptPath: trivialTranscript,
+      terminationReason: "NO_TOOL_CALL",
+      fullyIdle: true,
+      continuationActive: false,
+    }),
+  )
+  assert.deepEqual(stopTrivial, {}, "Trivial session below threshold should not trigger precipitation")
+
+  // Active transcript (8 steps, 3 substantive tool calls)
+  const activeTranscript = makeTranscript("conv-stop-active", 8, 3)
+
+  // Guard rails: continuationActive, non-NO_TOOL_CALL, fullyIdle=false, disable_write=true
+  assert.deepEqual(
+    JSON.parse(
+      runNode("src/hooks/stop.ts", {
+        conversationId: "conv-stop-active",
+        workspacePaths: [demoProject],
+        transcriptPath: activeTranscript,
+        terminationReason: "NO_TOOL_CALL",
+        fullyIdle: true,
+        continuationActive: true,
+      }),
+    ),
+    {},
+    "continuationActive=true must suppress Stop precipitation",
+  )
+
+  assert.deepEqual(
+    JSON.parse(
+      runNode("src/hooks/stop.ts", {
+        conversationId: "conv-stop-active",
+        workspacePaths: [demoProject],
+        transcriptPath: activeTranscript,
+        terminationReason: "ERROR",
+        fullyIdle: true,
+        continuationActive: false,
+      }),
+    ),
+    {},
+    "terminationReason=ERROR must suppress Stop precipitation",
+  )
+
+  assert.deepEqual(
+    JSON.parse(
+      runNode("src/hooks/stop.ts", {
+        conversationId: "conv-stop-active",
+        workspacePaths: [demoProject],
+        transcriptPath: activeTranscript,
+        terminationReason: "NO_TOOL_CALL",
+        fullyIdle: false,
+        continuationActive: false,
+      }),
+    ),
+    {},
+    "fullyIdle=false must suppress Stop precipitation",
+  )
+
+  fs.writeFileSync(path.join(dataRoot, "config.json"), JSON.stringify({ memory: { disable_write: true } }), "utf8")
+  assert.deepEqual(
+    JSON.parse(
+      runNode("src/hooks/stop.ts", {
+        conversationId: "conv-stop-active",
+        workspacePaths: [demoProject],
+        transcriptPath: activeTranscript,
+        terminationReason: "NO_TOOL_CALL",
+        fullyIdle: true,
+        continuationActive: false,
+      }),
+    ),
+    {},
+    "memory.disable_write=true must suppress Stop precipitation",
+  )
+  fs.unlinkSync(path.join(dataRoot, "config.json"))
+
+  // Should trigger auto-checkpoint now (note: brainRoot now has 3 sessions, Priority 1 wins)
+  const stopCheckpoint = JSON.parse(
+    runNode("src/hooks/stop.ts", {
+      conversationId: "conv-stop-active",
+      workspacePaths: [demoProject],
+      transcriptPath: activeTranscript,
+      terminationReason: "NO_TOOL_CALL",
+      fullyIdle: true,
+      continuationActive: false,
+    }),
+  )
+  assert.equal(stopCheckpoint.decision, "continue")
+  assert.ok(stopCheckpoint.reason.includes("checkpoint-writer"), "Stop hook should ask to launch checkpoint-writer")
+  assert.ok(stopCheckpoint.reason.includes("GLOBAL_MEMORY_PATH"), "Stop hook should include GLOBAL_MEMORY_PATH")
+
+  // Disable auto_dream momentarily or check cooldown: first test cooldown without dream interference
+  fs.writeFileSync(path.join(dataRoot, "config.json"), JSON.stringify({ auto_dream: { enabled: false } }), "utf8")
+  const stopCooldown = JSON.parse(
+    runNode("src/hooks/stop.ts", {
+      conversationId: "conv-stop-active",
+      workspacePaths: [demoProject],
+      transcriptPath: activeTranscript,
+      terminationReason: "NO_TOOL_CALL",
+      fullyIdle: true,
+      continuationActive: false,
+    }),
+  )
+  assert.deepEqual(stopCooldown, {}, "Immediate second Stop must return {} due to watermark/cooldown")
+  fs.unlinkSync(path.join(dataRoot, "config.json"))
+
+  // Now brainRoot has 3 sessions (conv-hist-99, conv-stop-trivial, conv-stop-active); trigger auto-dream via conv-stop-trivial
+  const stopDream = JSON.parse(
+    runNode("src/hooks/stop.ts", {
+      conversationId: "conv-stop-trivial",
+      workspacePaths: [demoProject],
+      transcriptPath: trivialTranscript,
+      terminationReason: "NO_TOOL_CALL",
+      fullyIdle: true,
+      continuationActive: false,
+    }),
+  )
+  assert.equal(stopDream.decision, "continue")
+  assert.ok(stopDream.reason.includes("memory-dreamer"), "Stop hook should ask to launch memory-dreamer")
+
+  const stopDreamRepeat = JSON.parse(
+    runNode("src/hooks/stop.ts", {
+      conversationId: "conv-stop-trivial",
+      workspacePaths: [demoProject],
+      transcriptPath: trivialTranscript,
+      terminationReason: "NO_TOOL_CALL",
+      fullyIdle: true,
+      continuationActive: false,
+    }),
+  )
+  assert.deepEqual(stopDreamRepeat, {}, "Immediate second Stop after auto-dream must return {}")
+
+  console.log("PASS 6: Stop hook auto-checkpoint, auto-dream, watermark/cooldown, and guard rails verified!")
 } finally {
   fs.rmSync(tmpRoot, { recursive: true, force: true })
 }

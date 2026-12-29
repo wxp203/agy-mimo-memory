@@ -21,5 +21,14 @@
         ]
       }
     ]
+  },
+  "agy-mimo-memory-auto-precipitate": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node src/hooks/stop.ts",
+        "timeout": 15
+      }
+    ]
   }
 }

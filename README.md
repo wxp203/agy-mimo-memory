@@ -6,7 +6,7 @@ Persistent multi-tier memory plugin for **Google Antigravity**, ported from [Xia
 
 - **Zero external dependencies** — runs natively on Node.js 22.5+ (`node:sqlite` FTS5 + native TypeScript execution).
 - **Direct reuse of MiMo-Code core algorithms** — CJK unigram isolation & snippet restoration, OR-join BM25 ranking with relative score floor, path guard, write gate, and 11-section checkpoint templates.
-- **Native Antigravity integration** — Stdio MCP server (`mimo_memory` + `mimo_history` over native `transcript.jsonl`), prefix-cache-friendly `rules/AGENTS.md`, `SessionStart` + `PreToolUse` lifecycle hooks, `checkpoint-writer` subagent, and `checkpoint` / `dream` / `distill` / `memory-search` skills.
+- **Native Antigravity integration** — Stdio MCP server (`mimo_memory` + `mimo_history` over native `transcript.jsonl`), prefix-cache-friendly `rules/AGENTS.md`, `SessionStart` + `PreToolUse` + `Stop` lifecycle hooks for automatic background memory precipitation, `checkpoint-writer` + `memory-dreamer` subagents, and `checkpoint` / `dream` / `distill` / `memory-search` skills.
 
 ## Requirements
 
@@ -34,9 +34,10 @@ Antigravity discovers the plugin automatically on the next turn (or after refres
 | **Memory Tree** | `<PLUGIN_DATA>/memory/` (`global/MEMORY.md`, `projects/<pid>/MEMORY.md`, `sessions/<sid>/checkpoint.md`, `sessions/<sid>/notes.md`, `sessions/<sid>/tasks/<tid>/progress.md`, plus opt-in Claude Code `~/.claude/projects/<slug>/memory/*.md`) |
 | **FTS5 BM25 Search** | Direct port of MiMo-Code's `search-text.ts`, `fts-query.ts`, `reconcile.ts`, `paths.ts`, and CJK-unigram FTS5 triggers on `node:sqlite`. |
 | **Raw Trajectory Recall** | Lazily indexes Antigravity's native `~/.gemini/antigravity/brain/<id>/.system_generated/logs/transcript.jsonl` files and exposes `mimo_history` (`search`, `around`, `get`). |
-| **Prefix-Cache-Friendly Injection** | Static `rules/AGENTS.md` + `SessionStart` hook injecting real `<memoryRoot>`, `<project_id>`, `<session_id>`, and populated `MEMORY.md` / `global/MEMORY.md`. |
+| **Prefix-Cache-Friendly Injection** | Static `rules/AGENTS.md` + `SessionStart` hook injecting real `<memoryRoot>`, `<project_id>`, `<session_id>`, and populated `MEMORY.md` / `global/MEMORY.md` / `checkpoint.md`. |
+| **Auto-Precipitation (`Stop` hook)** | Evaluates session transcript delta and active session cadence at turn end (`src/hooks/stop.ts` + `src/core/auto-precipitate.ts`), automatically dispatching `checkpoint-writer` or `memory-dreamer` in the background with watermark & cooldown protection (`auto-state.json`). |
 | **Write Guard** | `PreToolUse` hook enforcing valid scopes, reserved `tasks/` paths, and `memory.disable_write`. |
-| **Workflows & Subagents** | `agents/checkpoint-writer.md` + skills `checkpoint`, `dream`, `distill`, `memory-search`. |
+| **Workflows & Subagents** | `agents/checkpoint-writer.md` + `agents/memory-dreamer.md` + skills `checkpoint`, `dream`, `distill`, `memory-search`. |
 
 ## Configuration
 
@@ -51,6 +52,20 @@ Optional `<PLUGIN_DATA>/config.json`:
   "checkpoint": {
     "memory_reconcile_on_search": true,
     "memory_search_score_floor": 0.15
+  },
+  "auto_checkpoint": {
+    "enabled": true,
+    "min_steps": 8,
+    "min_tool_calls": 3,
+    "cooldown_minutes": 5,
+    "force_steps": 25,
+    "model": "flash"
+  },
+  "auto_dream": {
+    "enabled": true,
+    "interval_hours": 24,
+    "min_sessions": 3,
+    "model": "flash"
   }
 }
 ```

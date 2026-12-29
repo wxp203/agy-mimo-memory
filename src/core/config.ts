@@ -3,6 +3,22 @@ import * as os from "node:os"
 import * as path from "node:path"
 import type { MemoryWriteConfig } from "./write-gate.ts"
 
+export interface AutoCheckpointConfig {
+  enabled?: boolean
+  min_steps?: number
+  min_tool_calls?: number
+  cooldown_minutes?: number
+  force_steps?: number
+  model?: string
+}
+
+export interface AutoDreamConfig {
+  enabled?: boolean
+  interval_hours?: number
+  min_sessions?: number
+  model?: string
+}
+
 export interface MimoMemoryConfig extends MemoryWriteConfig {
   memory?: {
     disable_write?: boolean
@@ -12,6 +28,8 @@ export interface MimoMemoryConfig extends MemoryWriteConfig {
     memory_reconcile_on_search?: boolean
     memory_search_score_floor?: number
   }
+  auto_checkpoint?: AutoCheckpointConfig
+  auto_dream?: AutoDreamConfig
 }
 
 export function getDataRoot(): string {

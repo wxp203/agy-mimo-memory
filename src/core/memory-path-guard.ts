@@ -12,6 +12,10 @@ function pathContains(root: string, child: string): boolean {
 }
 
 function isCheckpointWriterAllowed(parts: string[]): boolean {
+  if (parts[0] === "global") {
+    return parts.length === 2 && parts[1].toLowerCase() === "memory.md"
+  }
+
   if (parts.length < 3) return false
 
   if (parts[0] === "projects") {

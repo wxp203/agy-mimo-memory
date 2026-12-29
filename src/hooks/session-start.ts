@@ -1,6 +1,6 @@
 import * as fs from "node:fs"
 import { resolveProjectId } from "../core/paths.ts"
-import { bootstrapMemoryFiles, reconcileAll } from "../core/memory-service.ts"
+import { bootstrapMemoryFiles, hasMeaningfulContent, reconcileAll } from "../core/memory-service.ts"
 
 interface SessionStartInput {
   conversationId?: string
@@ -19,14 +19,6 @@ function readStdin(): Promise<string> {
     })
     process.stdin.on("end", () => resolve(data))
   })
-}
-
-function hasMeaningfulContent(text: string): boolean {
-  const stripped = text
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter((l) => l && !l.startsWith("#") && !l.startsWith("_") && l !== "(none yet)" && l !== "(none)")
-  return stripped.length > 0
 }
 
 function readTruncated(filePath: string): string | null {
@@ -78,6 +70,11 @@ async function main(): Promise<void> {
   const projectBody = readTruncated(paths.projectMemoryFile)
   if (projectBody) {
     reminderLines.push("", "# Loaded Project Memory", projectBody)
+  }
+
+  const checkpointBody = readTruncated(paths.checkpointFile)
+  if (checkpointBody) {
+    reminderLines.push("", "# Loaded Session Checkpoint", checkpointBody)
   }
 
   const output = {
