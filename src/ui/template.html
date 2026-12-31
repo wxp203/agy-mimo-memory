@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AGY MiMo Memory Settings</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg-page: var(--color-background-primary, #ffffff);
+        --bg-card: var(--color-background-secondary, #f8fafc);
+        --bg-subtle: var(--color-background-tertiary, #f1f5f9);
+        --bg-info: var(--color-background-info, rgba(59, 130, 246, 0.1));
+        --bg-warn: var(--color-background-warning, rgba(245, 158, 11, 0.12));
+        --bg-danger: var(--color-background-danger, rgba(239, 68, 68, 0.1));
+        --text-primary: var(--color-text-primary, #0f172a);
+        --text-secondary: var(--color-text-secondary, #64748b);
+        --text-info: var(--color-text-info, #2563eb);
+        --text-success: var(--color-text-success, #16a34a);
+        --text-warning: var(--color-text-warning, #d97706);
+        --text-danger: var(--color-text-danger, #dc2626);
+        --text-inverse: var(--color-text-inverse, #ffffff);
+        --border-primary: var(--color-border-primary, rgba(100, 116, 139, 0.24));
+        --border-secondary: var(--color-border-secondary, rgba(100, 116, 139, 0.14));
+        --border-warning: var(--color-border-warning, rgba(217, 119, 6, 0.45));
+        --accent: var(--color-text-info, #2563eb);
+        --ring-focus: var(--color-ring-primary, rgba(37, 99, 235, 0.45));
+      }
+
+      html[data-theme="dark"] {
+        --bg-page: var(--color-background-primary, #18181b);
+        --bg-card: var(--color-background-secondary, #202024);
+        --bg-subtle: var(--color-background-tertiary, #27272a);
+        --bg-info: var(--color-background-info, rgba(59, 130, 246, 0.16));
+        --bg-warn: var(--color-background-warning, rgba(245, 158, 11, 0.16));
+        --bg-danger: var(--color-background-danger, rgba(239, 68, 68, 0.16));
+        --text-primary: var(--color-text-primary, #f4f4f5);
+        --text-secondary: var(--color-text-secondary, #a1a1aa);
+        --text-info: var(--color-text-info, #60a5fa);
+        --text-success: var(--color-text-success, #4ade80);
+        --text-warning: var(--color-text-warning, #fbbf24);
+        --text-danger: var(--color-text-danger, #f87171);
+        --text-inverse: var(--color-text-inverse, #09090b);
+        --border-primary: var(--color-border-primary, rgba(161, 161, 170, 0.24));
+        --border-secondary: var(--color-border-secondary, rgba(161, 161, 170, 0.14));
+        --border-warning: var(--color-border-warning, rgba(251, 191, 36, 0.45));
+        --accent: var(--color-text-info, #60a5fa);
+        --ring-focus: var(--color-ring-primary, rgba(96, 165, 250, 0.5));
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        padding: 0;
+        background: var(--bg-page);
+        color: var(--text-primary);
+        font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
+        font-size: 13px;
+        line-height: 1.5;
+      }
+
+      .app-shell {
+        max-width: 780px;
+        margin: 0 auto;
+        padding: 18px 20px 32px;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+
+      .header {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
+      }
+
+      .heading {
+        min-width: 220px;
+        flex: 1;
+      }
+
+      .heading h1 {
+        margin: 0;
+        font-size: 17px;
+        font-weight: 600;
+        line-height: 1.35;
+      }
+
+      .subtitle {
+        margin: 4px 0 0;
+        color: var(--text-secondary);
+        font-size: 12px;
+      }
+
+      .actions {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 8px;
+        flex-wrap: wrap;
+        min-height: 32px;
+      }
+
+      .status-pill {
+        font-size: 12px;
+        color: var(--text-secondary);
+        padding: 2px 4px;
+      }
+
+      .status-pill.is-success {
+        color: var(--text-success);
+      }
+
+      .status-pill.is-error {
+        color: var(--text-danger);
+      }
+
+      .status-pill.is-dirty {
+        color: var(--text-warning);
+      }
+
+      .btn {
+        appearance: none;
+        border: 1px solid var(--border-primary);
+        border-radius: 8px;
+        background: var(--bg-card);
+        color: var(--text-primary);
+        padding: 6px 12px;
+        font: inherit;
+        font-weight: 500;
+        font-size: 12px;
+        line-height: 1.4;
+        cursor: pointer;
+        transition: background 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
+      }
+
+      .btn:hover:not(:disabled) {
+        background: var(--bg-subtle);
+      }
+
+      .btn.is-primary {
+        border-color: var(--accent);
+        background: var(--accent);
+        color: var(--text-inverse);
+      }
+
+      .btn.is-primary:hover:not(:disabled) {
+        opacity: 0.9;
+      }
+
+      .btn:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+
+      .btn:focus-visible,
+      .input:focus-visible,
+      .select:focus-visible,
+      .switch:focus-visible,
+      .seg-btn:focus-visible {
+        outline: 2px solid var(--ring-focus);
+        outline-offset: 2px;
+      }
+
+      .notice {
+        margin: 0;
+        padding: 10px 12px;
+        border: 1px solid var(--border-primary);
+        border-radius: 8px;
+        background: var(--bg-subtle);
+        font-size: 12px;
+      }
+
+      .notice.is-warning {
+        background: var(--bg-warn);
+        border-color: var(--border-warning);
+      }
+
+      .notice.is-error {
+        background: var(--bg-danger);
+        border-color: var(--text-danger);
+        color: var(--text-danger);
+      }
+
+      .group {
+        margin: 0;
+        padding: 0 14px;
+        border: 1px solid var(--border-primary);
+        border-radius: 10px;
+        background: var(--bg-card);
+      }
+
+      .group legend {
+        padding: 0 6px;
+        margin-left: 2px;
+        color: var(--text-secondary);
+        font-size: 12px;
+        font-weight: 600;
+      }
+
+      .status-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+        gap: 10px;
+        padding: 12px 0 10px;
+      }
+
+      .stat-item {
+        padding: 8px 10px;
+        border-radius: 8px;
+        background: var(--bg-subtle);
+        border: 1px solid var(--border-secondary);
+      }
+
+      .stat-label {
+        font-size: 11px;
+        color: var(--text-secondary);
+      }
+
+      .stat-value {
+        margin-top: 2px;
+        font-size: 13px;
+        font-weight: 600;
+        word-break: break-all;
+      }
+
+      .status-footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+        padding: 10px 0 12px;
+        border-top: 1px solid var(--border-secondary);
+      }
+
+      .path-text {
+        font-size: 11px;
+        color: var(--text-secondary);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        word-break: break-all;
+        flex: 1;
+        min-width: 180px;
+      }
+
+      .status-btns {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 20px;
+        padding: 12px 0;
+      }
+
+      .row + .row {
+        border-top: 1px solid var(--border-secondary);
+      }
+
+      .row-copy {
+        min-width: 0;
+        flex: 1;
+      }
+
+      .row-label {
+        display: block;
+        font-weight: 500;
+        cursor: pointer;
+      }
+
+      .row-hint {
+        margin: 2px 0 0;
+        color: var(--text-secondary);
+        font-size: 12px;
+      }
+
+      .row-error {
+        margin: 4px 0 0;
+        color: var(--text-danger);
+        font-size: 12px;
+      }
+
+      .row-control {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
+      }
+
+      .input,
+      .select {
+        padding: 6px 8px;
+        border: 1px solid var(--border-primary);
+        border-radius: 8px;
+        background: var(--bg-page);
+        color: var(--text-primary);
+        font: inherit;
+        font-size: 12px;
+        line-height: 1.4;
+      }
+
+      .input {
+        width: 92px;
+      }
+
+      .select {
+        min-width: 140px;
+      }
+
+      .input[aria-invalid="true"] {
+        border-color: var(--text-danger);
+      }
+
+      .unit {
+        min-width: 30px;
+        color: var(--text-secondary);
+        font-size: 12px;
+      }
+
+      .segmented {
+        display: inline-flex;
+        padding: 2px;
+        border-radius: 8px;
+        border: 1px solid var(--border-primary);
+        background: var(--bg-page);
+        gap: 2px;
+      }
+
+      .seg-btn {
+        appearance: none;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--text-secondary);
+        padding: 4px 10px;
+        font: inherit;
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: background 0.12s ease, color 0.12s ease;
+      }
+
+      .seg-btn.is-active {
+        background: var(--bg-info);
+        color: var(--text-info);
+      }
+
+      .switch {
+        position: relative;
+        flex-shrink: 0;
+        width: 38px;
+        height: 22px;
+        padding: 2px;
+        border: 0;
+        border-radius: 999px;
+        background: var(--border-primary);
+        cursor: pointer;
+        transition: background 0.15s ease;
+      }
+
+      .switch.is-on {
+        background: var(--accent);
+      }
+
+      .switch-knob {
+        position: absolute;
+        top: 3px;
+        left: 3px;
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        background: #ffffff;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+        transition: transform 0.15s ease;
+      }
+
+      .switch.is-on .switch-knob {
+        transform: translateX(16px);
+      }
+
+      .footer-note {
+        margin: 0;
+        color: var(--text-secondary);
+        font-size: 12px;
+      }
+
+      @media (max-width: 580px) {
+        .app-shell {
+          padding: 14px 14px 24px;
+        }
+        .row {
+          align-items: flex-start;
+          flex-direction: column;
+          gap: 10px;
+        }
+        .actions {
+          justify-content: flex-start;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .switch,
+        .switch-knob,
+        .btn,
+        .seg-btn {
+          transition: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main id="app" class="app-shell">
+      <p class="notice">正在加载 AGY MiMo Memory 配置…</p>
+    </main>
+    <script>
+      /* __APP_BUNDLE__ */
+    </script>
+  </body>
+</html>

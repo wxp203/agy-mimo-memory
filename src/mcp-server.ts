@@ -1,8 +1,24 @@
+import * as fs from "node:fs"
+import * as path from "node:path"
 import * as readline from "node:readline"
-import { getDataRoot, getDbPath, getMemoryRoot } from "./core/config.ts"
+import { fileURLToPath } from "node:url"
+import {
+  DEFAULT_CONFIG,
+  getConfigPath,
+  getDataRoot,
+  getDbPath,
+  getMemoryRoot,
+  getResolvedConfig,
+  validateAndSaveConfig,
+} from "./core/config.ts"
+import { loadAutoState } from "./core/auto-precipitate.ts"
 import { resolveProjectId } from "./core/paths.ts"
 import { reconcileAll, searchMemory } from "./core/memory-service.ts"
 import { aroundHistory, getHistoryPart, searchHistory } from "./core/history-service.ts"
+
+const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
+const SETTINGS_APP_URI = "ui://agy-mimo-memory/settings.html"
+const SETTINGS_APP_MIME = "text/html;profile=mcp-app"
 
 interface JsonRpcRequest {
   jsonrpc: "2.0"
@@ -107,6 +123,74 @@ const TOOLS = [
         length: { type: "number", description: "Page length 1-8000 (default 4000)" },
       },
       required: ["operation"],
+    },
+  },
+  {
+    name: "mimo_settings",
+    title: "MiMo Memory 设置",
+    description: "Open the interactive AGY MiMo Memory configuration and status panel.",
+    inputSchema: {
+      type: "object",
+      properties: {},
+    },
+    _meta: {
+      ui: {
+        resourceUri: SETTINGS_APP_URI,
+      },
+      "com.google.antigravity/ui": {
+        entrypoints: [
+          { type: "aux_pane", title: "MiMo Memory 设置", hideFloatingComposer: true },
+          { type: "global", title: "MiMo Memory" },
+        ],
+      },
+    },
+  },
+  {
+    name: "mimo_settings_get",
+    title: "Get MiMo Memory settings",
+    description: "Return current AGY MiMo Memory configuration and runtime status for the UI.",
+    inputSchema: {
+      type: "object",
+      properties: {},
+    },
+    _meta: {
+      ui: {
+        visibility: ["app"],
+      },
+    },
+  },
+  {
+    name: "mimo_settings_save",
+    title: "Save MiMo Memory settings",
+    description: "Validate and persist AGY MiMo Memory configuration to config.json.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        config: {
+          type: "object",
+          description: "Updated AGY MiMo Memory configuration object",
+        },
+      },
+      required: ["config"],
+    },
+    _meta: {
+      ui: {
+        visibility: ["app"],
+      },
+    },
+  },
+  {
+    name: "mimo_settings_reconcile",
+    title: "Reconcile MiMo Memory index",
+    description: "Rebuild/reconcile FTS5 memory index from markdown files and return updated status.",
+    inputSchema: {
+      type: "object",
+      properties: {},
+    },
+    _meta: {
+      ui: {
+        visibility: ["app"],
+      },
     },
   },
 ]
@@ -262,6 +346,116 @@ async function handleHistoryTool(args: Record<string, unknown>): Promise<string>
   return `Unknown operation "${op}". Expected search | around | get.`
 }
 
+function readSettingsAppHtml(): string {
+  const htmlPath = process.env.MIMO_SETTINGS_APP_HTML?.trim() || path.join(PLUGIN_ROOT, "assets", "settings-app.html")
+  return fs.readFileSync(htmlPath, "utf8")
+}
+
+function countMarkdownFiles(dir: string): number {
+  let count = 0
+  let entries: fs.Dirent[]
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true })
+  } catch {
+    return 0
+  }
+  for (const entry of entries) {
+    const full = path.join(dir, entry.name)
+    if (entry.isDirectory()) {
+      count += countMarkdownFiles(full)
+    } else if (entry.isFile() && entry.name.endsWith(".md")) {
+      count++
+    }
+  }
+  return count
+}
+
+function buildSettingsSnapshot(extra?: Record<string, unknown>): Record<string, unknown> {
+  const dbPath = getDbPath()
+  let dbSizeBytes = 0
+  try {
+    dbSizeBytes = fs.statSync(dbPath).size
+  } catch {
+    dbSizeBytes = 0
+  }
+
+  const autoState = loadAutoState()
+  const memoryRoot = getMemoryRoot()
+
+  return {
+    config: getResolvedConfig(),
+    defaults: DEFAULT_CONFIG,
+    configPath: getConfigPath(),
+    dataRoot: getDataRoot(),
+    memoryRoot,
+    dbPath,
+    status: {
+      dbSizeBytes,
+      lastDreamAt: autoState.lastDreamAt ?? 0,
+      sessionCount: Object.keys(autoState.sessions ?? {}).length,
+      memoryFilesCount: countMarkdownFiles(memoryRoot),
+    },
+    ...(extra ?? {}),
+  }
+}
+
+interface ToolResponsePayload {
+  text: string
+  structuredContent?: Record<string, unknown>
+  isError?: boolean
+}
+
+function handleSettingsOpenTool(): ToolResponsePayload {
+  const snapshot = buildSettingsSnapshot()
+  const cfg = snapshot.config as typeof DEFAULT_CONFIG
+  const st = snapshot.status as { sessionCount: number; memoryFilesCount: number; dbSizeBytes: number }
+  return {
+    text: [
+      `AGY MiMo Memory settings panel ready.`,
+      `- auto_checkpoint: enabled=${cfg.auto_checkpoint.enabled}, mode=${cfg.auto_checkpoint.mode}`,
+      `- auto_dream: enabled=${cfg.auto_dream.enabled}, mode=${cfg.auto_dream.mode}`,
+      `- disable_write=${cfg.memory.disable_write}, sessions=${st.sessionCount}, files=${st.memoryFilesCount}`,
+    ].join("\n"),
+    structuredContent: snapshot,
+  }
+}
+
+function handleSettingsGetTool(): ToolResponsePayload {
+  const snapshot = buildSettingsSnapshot({ ok: true })
+  return {
+    text: JSON.stringify(snapshot),
+    structuredContent: snapshot,
+  }
+}
+
+function handleSettingsSaveTool(args: Record<string, unknown>): ToolResponsePayload {
+  const saved = validateAndSaveConfig(args.config)
+  if (!saved.ok) {
+    return {
+      text: `Failed to save settings: ${saved.error}`,
+      structuredContent: { ok: false, error: saved.error },
+      isError: true,
+    }
+  }
+  const snapshot = buildSettingsSnapshot({ ok: true })
+  return {
+    text: `Saved settings to ${saved.configPath}.`,
+    structuredContent: snapshot,
+  }
+}
+
+async function handleSettingsReconcileTool(): Promise<ToolResponsePayload> {
+  const stats = await reconcileAll()
+  const snapshot = buildSettingsSnapshot({
+    ok: true,
+    reconcileResult: stats,
+  })
+  return {
+    text: `Memory index reconciled: indexed=${stats.indexed}, pruned=${stats.pruned}.`,
+    structuredContent: snapshot,
+  }
+}
+
 function send(msg: Record<string, unknown>): void {
   process.stdout.write(`${JSON.stringify(msg)}\n`)
 }
@@ -278,7 +472,7 @@ async function handleRequest(req: JsonRpcRequest): Promise<void> {
       id,
       result: {
         protocolVersion: "2024-11-05",
-        capabilities: { tools: {} },
+        capabilities: { tools: {}, resources: {} },
         serverInfo: { name: "agy-mimo-memory", version: "1.0.0" },
       },
     })
@@ -295,6 +489,69 @@ async function handleRequest(req: JsonRpcRequest): Promise<void> {
     return
   }
 
+  if (method === "resources/list") {
+    send({
+      jsonrpc: "2.0",
+      id,
+      result: {
+        resources: [
+          {
+            uri: SETTINGS_APP_URI,
+            name: "AGY MiMo Memory Settings",
+            description: "Interactive configuration and status panel for AGY MiMo Memory",
+            mimeType: SETTINGS_APP_MIME,
+            _meta: {
+              ui: {
+                prefersBorder: false,
+              },
+            },
+          },
+        ],
+      },
+    })
+    return
+  }
+
+  if (method === "resources/read") {
+    const uri = typeof params?.uri === "string" ? params.uri : ""
+    if (uri !== SETTINGS_APP_URI) {
+      send({
+        jsonrpc: "2.0",
+        id,
+        error: { code: -32602, message: `Unknown resource URI: ${uri}` },
+      })
+      return
+    }
+    try {
+      const html = readSettingsAppHtml()
+      send({
+        jsonrpc: "2.0",
+        id,
+        result: {
+          contents: [
+            {
+              uri: SETTINGS_APP_URI,
+              mimeType: SETTINGS_APP_MIME,
+              text: html,
+              _meta: {
+                ui: {
+                  prefersBorder: false,
+                },
+              },
+            },
+          ],
+        },
+      })
+    } catch (err) {
+      send({
+        jsonrpc: "2.0",
+        id,
+        error: { code: -32603, message: `Failed to read resource ${uri}: ${String(err)}` },
+      })
+    }
+    return
+  }
+
   if (method === "tools/call") {
     const toolName = typeof params?.name === "string" ? params.name : ""
     const toolArgs = (params?.arguments && typeof params.arguments === "object"
@@ -302,11 +559,19 @@ async function handleRequest(req: JsonRpcRequest): Promise<void> {
       : {}) as Record<string, unknown>
 
     try {
-      let text: string
+      let payload: ToolResponsePayload
       if (toolName === "mimo_memory") {
-        text = await handleMemoryTool(toolArgs)
+        payload = { text: await handleMemoryTool(toolArgs) }
       } else if (toolName === "mimo_history") {
-        text = await handleHistoryTool(toolArgs)
+        payload = { text: await handleHistoryTool(toolArgs) }
+      } else if (toolName === "mimo_settings") {
+        payload = handleSettingsOpenTool()
+      } else if (toolName === "mimo_settings_get") {
+        payload = handleSettingsGetTool()
+      } else if (toolName === "mimo_settings_save") {
+        payload = handleSettingsSaveTool(toolArgs)
+      } else if (toolName === "mimo_settings_reconcile") {
+        payload = await handleSettingsReconcileTool()
       } else {
         send({
           jsonrpc: "2.0",
@@ -319,7 +584,9 @@ async function handleRequest(req: JsonRpcRequest): Promise<void> {
         jsonrpc: "2.0",
         id,
         result: {
-          content: [{ type: "text", text }],
+          ...(payload.isError ? { isError: true } : {}),
+          content: [{ type: "text", text: payload.text }],
+          ...(payload.structuredContent !== undefined ? { structuredContent: payload.structuredContent } : {}),
         },
       })
     } catch (err) {

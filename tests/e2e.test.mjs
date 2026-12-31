@@ -196,7 +196,20 @@ try {
 
   const byId = new Map(responses.map((r) => [r.id, r]))
   assert.equal(byId.get(1).result.serverInfo.name, "agy-mimo-memory")
-  assert.equal(byId.get(2).result.tools.length, 2)
+  assert.ok(byId.get(1).result.capabilities.resources, "initialize must advertise resources capability")
+  const toolsList = byId.get(2).result.tools
+  assert.equal(toolsList.length, 6)
+  const settingsTool = toolsList.find((t) => t.name === "mimo_settings")
+  assert.ok(settingsTool, "mimo_settings entrypoint tool must exist")
+  assert.equal(settingsTool._meta?.ui?.resourceUri, "ui://agy-mimo-memory/settings.html")
+  const entrypoints = settingsTool._meta?.["com.google.antigravity/ui"]?.entrypoints ?? []
+  assert.ok(entrypoints.some((e) => e.type === "aux_pane"), "mimo_settings must declare aux_pane entrypoint")
+  assert.ok(entrypoints.some((e) => e.type === "global"), "mimo_settings must declare global entrypoint")
+  for (const appOnly of ["mimo_settings_get", "mimo_settings_save", "mimo_settings_reconcile"]) {
+    const tool = toolsList.find((t) => t.name === appOnly)
+    assert.ok(tool, `${appOnly} must exist`)
+    assert.deepEqual(tool._meta?.ui?.visibility, ["app"], `${appOnly} must be app-only`)
+  }
 
   const memSearchText = byId.get(3).result.content[0].text
   assert.ok(memSearchText.includes("Found 1 match"))
@@ -458,6 +471,102 @@ try {
   assert.deepEqual(stopDreamRepeat, {}, "Immediate second Stop after auto-dream must return {}")
 
   console.log("PASS 7: Opt-in agent Stop mode (auto-checkpoint, auto-dream, watermark/cooldown) verified!")
+
+  // 8. Test MCP App resource & settings tools
+  const cfgPath = path.join(dataRoot, "config.json")
+  if (fs.existsSync(cfgPath)) fs.unlinkSync(cfgPath)
+
+  const appRpcRequests = [
+    { jsonrpc: "2.0", id: 10, method: "initialize", params: {} },
+    { jsonrpc: "2.0", method: "notifications/initialized" },
+    { jsonrpc: "2.0", id: 11, method: "resources/list" },
+    { jsonrpc: "2.0", id: 12, method: "resources/read", params: { uri: "ui://agy-mimo-memory/settings.html" } },
+    { jsonrpc: "2.0", id: 13, method: "tools/call", params: { name: "mimo_settings", arguments: {} } },
+    {
+      jsonrpc: "2.0",
+      id: 14,
+      method: "tools/call",
+      params: {
+        name: "mimo_settings_save",
+        arguments: {
+          config: {
+            memory: { disable_write: true, cc_index: true },
+            auto_checkpoint: { mode: "agent", min_steps: 12 },
+          },
+        },
+      },
+    },
+    {
+      jsonrpc: "2.0",
+      id: 15,
+      method: "tools/call",
+      params: {
+        name: "mimo_settings_save",
+        arguments: {
+          config: {
+            auto_checkpoint: { min_steps: 0 },
+          },
+        },
+      },
+    },
+    { jsonrpc: "2.0", id: 16, method: "tools/call", params: { name: "mimo_settings_get", arguments: {} } },
+    { jsonrpc: "2.0", id: 17, method: "tools/call", params: { name: "mimo_settings_reconcile", arguments: {} } },
+  ]
+
+  const appMcpRes = spawnSync("node", ["src/mcp-server.ts"], {
+    cwd: PLUGIN_DIR,
+    env,
+    input: appRpcRequests.map((r) => JSON.stringify(r)).join("\n") + "\n",
+    encoding: "utf8",
+  })
+  assert.equal(appMcpRes.status, 0, `MCP App server exited with ${appMcpRes.status}: ${appMcpRes.stderr}`)
+  const appResponses = new Map(
+    appMcpRes.stdout
+      .trim()
+      .split(/\r?\n/)
+      .map((l) => JSON.parse(l))
+      .map((r) => [r.id, r]),
+  )
+
+  const resList = appResponses.get(11).result.resources
+  assert.equal(resList.length, 1)
+  assert.equal(resList[0].uri, "ui://agy-mimo-memory/settings.html")
+  assert.equal(resList[0].mimeType, "text/html;profile=mcp-app")
+
+  const resRead = appResponses.get(12).result.contents
+  assert.equal(resRead.length, 1)
+  assert.equal(resRead[0].mimeType, "text/html;profile=mcp-app")
+  assert.ok(resRead[0].text.includes("<script>") && resRead[0].text.length > 1000, "Bundled UI HTML must be non-empty")
+
+  const openRes = appResponses.get(13).result
+  assert.equal(openRes.structuredContent.config.auto_checkpoint.mode, "silent")
+  assert.ok(typeof openRes.structuredContent.status.sessionCount === "number")
+
+  const saveOk = appResponses.get(14).result
+  assert.equal(saveOk.isError, undefined)
+  assert.equal(saveOk.structuredContent.ok, true)
+  assert.equal(saveOk.structuredContent.config.auto_checkpoint.mode, "agent")
+  assert.equal(saveOk.structuredContent.config.auto_checkpoint.min_steps, 12)
+  assert.equal(saveOk.structuredContent.config.memory.disable_write, true)
+
+  const saveInvalid = appResponses.get(15).result
+  assert.equal(saveInvalid.isError, true)
+  assert.equal(saveInvalid.structuredContent.ok, false)
+
+  const getAfterSave = appResponses.get(16).result
+  assert.equal(getAfterSave.structuredContent.config.auto_checkpoint.mode, "agent")
+  assert.equal(getAfterSave.structuredContent.config.memory.cc_index, true)
+  assert.equal(getAfterSave.structuredContent.config.memory.disable_write, true)
+
+  const savedDisk = JSON.parse(fs.readFileSync(cfgPath, "utf8"))
+  assert.equal(savedDisk.auto_checkpoint.mode, "agent")
+  assert.equal(savedDisk.memory.disable_write, true)
+
+  const reconcileRes = appResponses.get(17).result
+  assert.equal(reconcileRes.structuredContent.ok, true)
+  assert.ok(typeof reconcileRes.structuredContent.reconcileResult.indexed === "number")
+
+  console.log("PASS 8: MCP App UI resource, settings get/save validation, and reconcile verified!")
 } finally {
   fs.rmSync(tmpRoot, { recursive: true, force: true })
 }
